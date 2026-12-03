@@ -8,11 +8,13 @@ import '../../core/services/api_service.dart';
 
 class ChatMessage {
   final String text;
+  final String? disclaimer;
   final bool isUser;
   final DateTime timestamp;
 
   ChatMessage({
     required this.text,
+    this.disclaimer,
     required this.isUser,
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
@@ -126,17 +128,22 @@ class _CareBridgeAssistantSheetState extends State<CareBridgeAssistantSheet> {
     _scrollToBottom();
 
     String replyText;
+    String? disclaimerText;
     try {
       final response = await ApiService.instance.post(
         '/assistant/chat',
         body: {
           'message': trimmed,
-          'targetLanguage': langCode,
+          'locale': langCode,
         },
       );
 
-      if (response != null && response['response'] != null) {
-        replyText = response['response'].toString();
+      if (response != null && response['reply'] != null) {
+        replyText = response['reply'].toString();
+        final rawDisclaimer = response['disclaimer']?.toString().trim();
+        if (rawDisclaimer != null && rawDisclaimer.isNotEmpty) {
+          disclaimerText = rawDisclaimer;
+        }
       } else {
         replyText = _getOfflineFallback(trimmed, langCode);
       }
@@ -146,7 +153,13 @@ class _CareBridgeAssistantSheetState extends State<CareBridgeAssistantSheet> {
 
     if (mounted) {
       setState(() {
-        _messages.add(ChatMessage(text: replyText, isUser: false));
+        _messages.add(
+          ChatMessage(
+            text: replyText,
+            disclaimer: disclaimerText,
+            isUser: false,
+          ),
+        );
         _isLoading = false;
       });
       _scrollToBottom();
@@ -415,13 +428,37 @@ class _CareBridgeAssistantSheetState extends State<CareBridgeAssistantSheet> {
             ),
           ],
         ),
-        child: Text(
-          msg.text,
-          style: AppTextStyles.body.copyWith(
-            color: msg.isUser ? AppColors.textOnPrimary : AppColors.textPrimary,
-            height: 1.35,
-          ),
-        ),
+        child: (!msg.isUser && msg.disclaimer != null && msg.disclaimer!.isNotEmpty)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    msg.text,
+                    style: AppTextStyles.body.copyWith(
+                      color: AppColors.textPrimary,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 8.0),
+                  const Divider(height: 1, color: AppColors.borderLight),
+                  const SizedBox(height: 6.0),
+                  Text(
+                    msg.disclaimer!,
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                msg.text,
+                style: AppTextStyles.body.copyWith(
+                  color: msg.isUser ? AppColors.textOnPrimary : AppColors.textPrimary,
+                  height: 1.35,
+                ),
+              ),
       ),
     );
   }
