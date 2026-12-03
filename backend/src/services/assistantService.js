@@ -75,6 +75,20 @@ const ASSISTANT_RESPONSES = {
     as: 'পাতলীয়া জ্বৰ আৰু কাহৰ বাবে: পৰ্যাপ্ত পানী খাওক আৰু জিৰণি লওক। জ্বৰ দুদিনতকৈ বেছি থাকিলে ওচৰৰ স্বাস্থ্য কেন্দ্ৰত ডাক্তৰক দেখুৱাওক।'
   },
 
+  // Thanks
+  thanks: {
+    en: 'You are welcome! Please let me know if you need any further help with appointments, hospitals, or your ABHA health ID.',
+    ta: 'நன்றி! மருத்துவ சந்திப்புகள், மருத்துவமனைகள் அல்லது உங்கள் ABHA சுகாதார ஐடி குறித்து மேலும் உதவி தேவைப்பட்டால் கேளுங்கள்.',
+    hi: 'आपका स्वागत है! यदि आपको अपॉइंटमेंट, अस्पतालों या अपनी ABHA हेल्थ आईडी से जुड़ी कोई और सहायता चाहिए, तो कृपया बताएं।'
+  },
+
+  // Goodbye
+  goodbye: {
+    en: 'Goodbye! Take care of your health. You can return anytime if you need assistance.',
+    ta: 'நன்றி, விடைபெறுகிறேன்! உங்கள் உடல்நலத்தைக் கவனமாகப் பார்த்துக்கொள்ளுங்கள். உதவி தேவைப்படும்போது எப்போது வேண்டுமானாலும் கேட்கலாம்.',
+    hi: 'अलविदा! अपने स्वास्थ्य का ध्यान रखें। सहायता की आवश्यकता होने पर आप कभी भी वापस आ सकते हैं।'
+  },
+
   // Fallback General Greeting & Help
   default: {
     en: 'Hello! I am your CareBridge Healthcare Assistant. I can help you with finding nearby hospitals and PHCs, booking doctor consultations, understanding your ABHA health ID, or emergency healthcare instructions. How can I assist you today?',
@@ -115,12 +129,15 @@ const CLINICAL_DISCLAIMER = {
  */
 function detectIntent(message) {
   if (!message) return 'default';
-  const text = message.toLowerCase();
+  const text = message.toLowerCase().replace(/\u2019/g, "'");
 
   // Emergency triggers
   if (
     text.includes('emergency') || text.includes('108') || text.includes('ambulance') ||
-    text.includes('chest pain') || text.includes('நெஞ்சு') || text.includes('அவசரம்') ||
+    text.includes('chest pain') || text.includes("can't breathe") || text.includes('cannot breathe') ||
+    text.includes('not breathing') || text.includes('unconscious') || text.includes('heavy bleeding') ||
+    text.includes('heart attack') || text.includes('nenju vali') ||
+    text.includes('நெஞ்சு') || text.includes('அவசரம்') ||
     text.includes('आपात') || text.includes('दर्द') || text.includes('छाती') ||
     text.includes('అత్యవసర') || text.includes('জরুরি') || text.includes('ہنگامی')
   ) {
@@ -159,14 +176,58 @@ function detectIntent(message) {
   return 'default';
 }
 
+const AI_SERVICE_TIMEOUT_MS = 2000;
+
+/**
+ * Queries the Python AI intent service with a 2-second timeout.
+ * Maps supported model intents and falls back to 'default' on any failure.
+ */
+async function predictIntentFromAiService(message) {
+  const baseUrl = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${baseUrl}/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+      signal: AbortSignal.timeout(AI_SERVICE_TIMEOUT_MS)
+    });
+
+    if (!res.ok) {
+      return 'default';
+    }
+
+    const data = await res.json();
+    const predicted = data && typeof data.intent === 'string' ? data.intent : '';
+
+    switch (predicted) {
+      case 'book_appointment':
+        return 'appointment';
+      case 'abha':
+        return 'abha';
+      case 'thanks':
+        return 'thanks';
+      case 'goodbye':
+        return 'goodbye';
+      default:
+        return 'default';
+    }
+  } catch (_) {
+    return 'default';
+  }
+}
+
 /**
  * Processes chat query and returns localized healthcare answer with disclaimer
  */
-function handleAssistantMessage({ message, rawLocale }) {
+async function handleAssistantMessage({ message, rawLocale }) {
   const locale = normalizeLocale(rawLocale);
-  const intent = detectIntent(message);
+  let intent = detectIntent(message);
 
-  const responseTemplate = ASSISTANT_RESPONSES[intent];
+  if (intent === 'default') {
+    intent = await predictIntentFromAiService(message);
+  }
+
+  const responseTemplate = ASSISTANT_RESPONSES[intent] || ASSISTANT_RESPONSES.default;
   const replyText = responseTemplate[locale] || responseTemplate['en'];
   const disclaimerText = CLINICAL_DISCLAIMER[locale] || CLINICAL_DISCLAIMER['en'];
 

@@ -69,7 +69,7 @@ async function chatAssistant(req, res, next) {
       });
     }
 
-    const response = handleAssistantMessage({
+    const response = await handleAssistantMessage({
       message,
       rawLocale: userLocale
     });
